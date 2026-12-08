@@ -95,6 +95,7 @@ python manage.py seed_content              # Load generic sample content
 python manage.py seed_content --flush      # Reload it from scratch
 python manage.py seed_srmmba               # Load the SRM B-School website content
 python manage.py seed_srmmba --flush       # Reload it from scratch
+python manage.py import_faculty_profiles   # Import BBA/MBA faculty inner profiles only
 python manage.py create_api_token --username mcp-bot --create-user
 python manage.py collectstatic             # Before deploying
 python -m mcp_server                       # Run the MCP server manually

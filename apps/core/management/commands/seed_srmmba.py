@@ -15,6 +15,7 @@ Safe to run repeatedly: every row is keyed on its slug and updated in place.
 
 from datetime import date, time
 
+from django.core.management import call_command
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
@@ -433,6 +434,7 @@ class Command(BaseCommand):
         self._seed_news_events(department)
         self._seed_blogs(department)
         self._seed_faculty(department)
+        call_command("import_faculty_profiles")
 
         self.stdout.write(self.style.SUCCESS("\nSRM B-School content loaded. Review it at /admin/."))
 
