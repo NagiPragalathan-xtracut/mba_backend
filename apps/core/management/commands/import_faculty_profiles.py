@@ -1,8 +1,6 @@
 """Import BBA and MBA faculty profile content supplied as website forms."""
 
-import html
 import json
-import re
 from pathlib import Path
 
 from django.core.management.base import BaseCommand
@@ -18,11 +16,30 @@ COURSE_DEPARTMENTS = {
     "MBA": ("Master of Business Administration", "master-of-business-administration"),
 }
 
+#: Every heading this import can produce. A profile section with one of these
+#: headings that the data no longer contains was left empty in the form (or
+#: held only the form's blank labels) and is removed. Sections an editor added
+#: under any other heading are never touched.
+IMPORTED_HEADINGS = {
+    "Professional Profile", "Academic Profiles", "Areas of Expertise",
+    "Educational Qualifications", "Teaching Profile", "Research Profile",
+    "Publications", "Research Metrics", "Funded Projects", "Patents / Copyrights",
+    "Consultancy & Industry Projects", "Industry Experience",
+    "Administrative Responsibilities", "Professional Memberships",
+    "Awards & Recognitions", "FDPs / MDPs / Certifications", "PhD Guidance",
+    "Invited Talks & Resource Person Engagements",
+    "Editorial & Reviewer Responsibilities", "Professional Achievements",
+    "Student Engagement", "International Exposure", "Media & Outreach",
+    "Contact Information",
+}
 
-def as_html(text):
-    """Render source paragraphs as safe, readable rich-text HTML."""
-    paragraphs = [line.strip() for line in text.splitlines() if line.strip()]
-    return "".join(f"<p>{html.escape(line)}</p>" for line in paragraphs)
+#: Profile fields filled from the form. A blank value in the form leaves
+#: whatever an editor has entered in place.
+PROFILE_FIELDS = {
+    "email": "mail_id",
+    "qualification": "qualification",
+    "profile_link": "profile_link",
+}
 
 
 class Command(BaseCommand):
@@ -34,6 +51,7 @@ class Command(BaseCommand):
             profiles = json.load(source)
 
         imported_sections = 0
+        removed_sections = 0
         created_profiles = 0
         for profile in profiles:
             course = profile["course"]
@@ -53,34 +71,43 @@ class Command(BaseCommand):
 
             faculty = Faculty.objects.filter(name=profile["name"]).first()
             if faculty is None:
-                faculty = Faculty.objects.create(
-                    name=profile["name"],
-                    designation=designation,
-                    is_published=True,
-                )
+                faculty = Faculty(name=profile["name"], is_published=True)
                 created_profiles += 1
-            else:
-                faculty.designation = designation
-                faculty.save()
+            faculty.designation = designation
+            for key, field in PROFILE_FIELDS.items():
+                value = profile.get(key, "")
+                if value:
+                    setattr(faculty, field, value)
+            faculty.full_clean(exclude=["slug", "image"], validate_unique=False)
+            faculty.save()
             faculty.departments.add(department)
 
+            headings = [section["heading"] for section in profile["sections"]]
             for order, section in enumerate(profile["sections"], start=1):
                 FacultySection.objects.update_or_create(
                     faculty=faculty,
                     heading=section["heading"],
                     defaults={
-                        "content": as_html(section["content"]),
+                        "content": section["content"],
                         "display_order": order * 10,
                         "is_visible": True,
                     },
                 )
                 imported_sections += 1
 
+            removed, _ = (
+                faculty.sections.filter(heading__in=IMPORTED_HEADINGS)
+                .exclude(heading__in=headings)
+                .delete()
+            )
+            removed_sections += removed
+
             faculty.sync_related_seo()
 
         self.stdout.write(
             self.style.SUCCESS(
                 f"Imported {imported_sections} profile sections for {len(profiles)} faculty; "
-                f"created {created_profiles} faculty records."
+                f"created {created_profiles} faculty records; "
+                f"removed {removed_sections} sections left empty in the forms."
             )
         )
