@@ -53,6 +53,7 @@ class Command(BaseCommand):
         imported_sections = 0
         removed_sections = 0
         created_profiles = 0
+        relinked_profiles = 0
         for profile in profiles:
             course = profile["course"]
             try:
@@ -69,9 +70,19 @@ class Command(BaseCommand):
                 defaults={"is_active": True},
             )
 
-            faculty = Faculty.objects.filter(name=profile["name"]).first()
+            # The slug is the stable key: the forms spell some names differently
+            # from the site ("Dr. Kavitha Ramesh" vs "Dr. Kavitha R."), so a name
+            # match would create duplicates. The exact name is only a fallback for
+            # a record imported before slugs were in the data; it takes the slug.
+            slug = profile["slug"]
+            faculty = Faculty.objects.filter(slug=slug).first()
             if faculty is None:
-                faculty = Faculty(name=profile["name"], is_published=True)
+                faculty = Faculty.objects.filter(name=profile["name"]).first()
+                if faculty is not None:
+                    faculty.slug = slug
+                    relinked_profiles += 1
+            if faculty is None:
+                faculty = Faculty(name=profile["name"], slug=slug, is_published=True)
                 created_profiles += 1
             faculty.designation = designation
             for key, field in PROFILE_FIELDS.items():
@@ -108,6 +119,7 @@ class Command(BaseCommand):
             self.style.SUCCESS(
                 f"Imported {imported_sections} profile sections for {len(profiles)} faculty; "
                 f"created {created_profiles} faculty records; "
+                f"moved {relinked_profiles} existing records to their site slug; "
                 f"removed {removed_sections} sections left empty in the forms."
             )
         )

@@ -95,3 +95,41 @@ class FacultySectionTests(TestCase):
         self.faculty.seo_generated = {}
         self.faculty.save()
         self.assertIn("Leads the robotics research group", self.faculty.meta_description)
+
+
+class ImportFacultyProfilesTests(TestCase):
+    """`import_faculty_profiles` keys profiles by slug, not by the form's spelling of the name."""
+
+    def run_import(self):
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        call_command("import_faculty_profiles", stdout=StringIO())
+
+    def test_a_site_profile_spelled_differently_is_updated_not_duplicated(self):
+        designation = Designation.objects.create(name="Assistant Professor")
+        existing = Faculty.objects.create(name="Dr. Kavitha R.", slug="dr-kavitha-r", designation=designation)
+
+        self.run_import()
+
+        self.assertEqual(Faculty.objects.filter(name__startswith="Dr. Kavitha").count(), 1)
+        existing.refresh_from_db()
+        self.assertEqual(existing.name, "Dr. Kavitha R.")
+        self.assertTrue(existing.sections.exists())
+
+    def test_a_record_imported_by_name_moves_to_the_site_slug(self):
+        designation = Designation.objects.create(name="Assistant Professor")
+        legacy = Faculty.objects.create(name="Dr. Kavitha Ramesh", slug="dr-kavitha-ramesh", designation=designation)
+
+        self.run_import()
+
+        legacy.refresh_from_db()
+        self.assertEqual(legacy.slug, "dr-kavitha-r")
+        self.assertEqual(legacy.canonical_url, "/faculty/dr-kavitha-r/")
+
+    def test_running_twice_creates_nothing_new(self):
+        self.run_import()
+        count = Faculty.objects.count()
+        self.run_import()
+        self.assertEqual(Faculty.objects.count(), count)
